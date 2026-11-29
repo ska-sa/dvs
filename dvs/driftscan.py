@@ -138,23 +138,34 @@ def mask_where(array_nd, domain1d, domainmask, axis=-1):
 
 class DriftDataset(object):
     """ A container for the raw measurement data, to optimise data retrieval behaviour. """
-    def __init__(self, ds, ant, pol_labels="H,V", strict=False, flags="data_lost,ingest_rfi", rfi_mask=None, rfi_thresh=1, debug=False, **kwargs):
+    def __init__(self, ds, ant, pol_labels="H,V", swapped_pol=False, strict=False, flags="data_lost,ingest_rfi", rfi_mask=None, rfi_thresh=1, debug=False, **kwargs):
         """
            @param ds: filename string, or an already opened katdal.Dataset
            @param ant: either antenna ID (string) or index (int) in the dataset.ants list
-           @param pol_labels: two comma-separated characters e.g. 'H,V' to index the autocorrelation data in that sequence (or swapped).
+           @param pol_labels: two comma-separated characters to use for pol index 0 and pol index 1, respectively (default "H,V").
+           @param swapped_pol: True if the plarisation order in the raw dataset must be reversed (default False).
            @param strict: True to only use data while 'track'ing (e.g. tracking the drift target), vs. all data when just not 'slew'ing  (default False)
            @param flags: Select flags used to clean the data (default "data_lost,ingest_rfi") - MUST exclude 'cam'!
            @param rfi_mask: filename to pairs of frequencies to filter RFI out from (default None)
            @param rfi_thresh: threshold to apply when removing RFI (default 1 i.e. values exceeding +/-100% of interpolated curves are removed).
            @param kwargs: Passed to utils.open_dataset(). E.g. 'hackedL=True', or 'ant_rx_override={antname:rxband.sn}' to override.
         """
-        self.pol_labels = pol_labels.split(",")
         self.ds = ds = util.open_dataset(ds, ref_ant=ant, **kwargs)
         self.name = ds.name.split("/")[-1].split(".")[0] # Without extension
         if (isinstance(ant, int)):
             ant = ds.ants[ant].name
-        ds.select(ants=ant)
+        ds.select(ants=ant, pol=['HH','VV']) # katdal only uses H & V; ordering is ignored
+        self.pol_labels = pol_labels.split(",")
+        # Get indices to make the data match the ordering of pol_labels
+        pols = [_[0][-1] for _ in ds.corr_products]
+        try:
+            self.pol_order = [pols.index(p.lower()) for p in self.pol_labels]
+        except IndexError:
+            print("CAUTION: no way to match pol_labels to corr_products (%s) - assuming ordering matches pol_labels!"%str(pols))
+            self.pol_order = [self.pol_labels.index(p) for p in self.pol_labels]
+        if swapped_pol:
+            self.pol_order = self.pol_order[::-1]
+        
         self.ant = ds.ants[0]
         self.RxSN = ds.receivers[self.ant.name]
         self.ants = [self.ant] # "Ducktyping" so this DriftDataset looks like a katdal.Dataset to models.fit_bg()
@@ -183,8 +194,7 @@ class DriftDataset(object):
             Also supplies auxilliary features that are employed in processing steps in this module.
             
             The returned dataset has data filtered and arranged as required for processing. It specifically comprises
-            only two products (third index of dataset), arranged as [0=antHH, 1=antVV]. DO NOT use the 'corr_products'
-            attribute as that may not reflect the correct polarisation ordering. Use the 'pol_labels' attribute instead. 
+            only two products (third index of dataset). Use the 'pol_labels' and 'pol_order' attributes to interpret correctly! 
            
            @param strict: True to only use data while 'track'ing (e.g. tracking the drift target), vs. all data when just not 'slew'ing  (default False)
            @param rfi_mask: filename to pairs of frequencies to filter RFI out from (default None)
@@ -194,7 +204,7 @@ class DriftDataset(object):
         h5 = self.ds
         h5.select(flags=flags)
         
-        h5.select(pol=[_*2 for _ in self.pol_labels], reset="T") # Note: doesn't work as expected if there's only one unique pol!
+        h5.select(pol=['HH','VV'], reset="T") # Reset the pol & time selection, as required by this code, in case it got changed
         if verbose:
             print(h5)
             print("Receivers:", {self.ant.name: h5.receivers[self.ant.name]})
@@ -273,7 +283,7 @@ class DriftDataset(object):
         vis_ = self.vis/np.nanpercentile(self.vis, 1, axis=0) # Normalized as increase above baseline (robust against unlikely zeroes)
         chans = self.channels
         ax = plt.subplots(2,3, sharex='col', gridspec_kw={'height_ratios':[2,1],'width_ratios':[4,4,1]}, figsize=(16,8))[1]
-        for p,P in enumerate(self.pol_labels):
+        for p,P in zip(self.pol_order,self.pol_labels):
             ax[0][p].imshow(10*np.log10(vis_[:,:,p]), aspect="auto", origin="lower", extent=(chans[0],chans[-1], 0,vis_.shape[0]),
                             vmin=0, vmax=6, cmap=plt.get_cmap("viridis"))
             ax[0][p].set_title("%s\n%s %s"%(self.name,self.ant.name,P)); ax[0][p].set_ylabel("Time [samples]")
@@ -302,7 +312,7 @@ class DriftDataset(object):
         for i,_ in enumerate(ds.__scans_ND__()):
             metadata.update(dict(wind_speed="%.1f [m/s]"%np.mean(ds.wind_speed), air_temp="%.1f C"%np.mean(ds.temperature), air_pressure="%.f [hPa]"%np.mean(ds.pressure), rel_humidity="%.1f [%%]"%np.mean(ds.humidity)))
             savefile = savefileroot+"_?pol_ND%d.csv.gz"%i
-            for j,p in enumerate('HV'):
+            for j,p in zip(self.pol_order,self.pol_labels):
                 util.save_filterbankfile(savefile.replace('?',p), freqs=ds.channel_freqs, data_timefreq=np.abs(ds.vis[:,:,j]),
                                     data_time=(ds.timestamps, ds.az.squeeze(), ds.el.squeeze()), time_keys=('Timestamp','Az [deg]','El [deg]'),
                                     headline="driftscan intermediate data: ND on/off", fmt='%2.8f', metadata=metadata)
@@ -311,7 +321,7 @@ class DriftDataset(object):
         ds.__select_SEFD__()
         metadata.update(dict(wind_speed="%.1f [m/s]"%np.mean(ds.wind_speed), air_temp="%.1f C"%np.mean(ds.temperature), air_pressure="%.f [hPa]"%np.mean(ds.pressure), rel_humidity="%.1f [%%]"%np.mean(ds.humidity)))
         savefile = savefileroot+"_?pol_drift.csv.gz"
-        for j,p in enumerate('HV'):
+        for j,p in zip(self.pol_order,self.pol_labels):
             util.save_filterbankfile(savefile.replace('?',p), freqs=ds.channel_freqs, data_timefreq=np.abs(ds.vis[:,:,j]),
                                 data_time=(ds.timestamps, ds.az.squeeze(), ds.el.squeeze()), time_keys=('Timestamp','Az [deg]','El [deg]'),
                                 headline="driftscan intermediate data: drift", fmt='%2.8f', metadata=metadata)
@@ -327,7 +337,7 @@ def pred_SEFD(freqs, Tcmb, Tgal, Tatm, el_deg, RxID, band):
         @param el_deg: elevation angle [deg]
         @param RxID: receiver ID / serial number, to load expected receiver noise profiles.
         @param band: the band to assume for the engineering models.
-        @return (eff_area [m^2], Trx [K], Tspill [K], Tsys [K], SEFD [Jy]) ordered as (freqs,pol 0=H,1=V)
+        @return (eff_area [m^2], Trx [K], Tspill [K], Tsys [K], SEFD [Jy]) ordered as (freqs,pol)
     """
     f_MHz = freqs/1e6
     
@@ -345,27 +355,29 @@ def pred_SEFD(freqs, Tcmb, Tgal, Tatm, el_deg, RxID, band):
     return (Trec.transpose(), Tspill.transpose(), Text.transpose(), Tsys.transpose(), Eff_area.transpose(), SEFD.transpose()) # pol,freqs -> freqs,pol
 
 
-def _get_SEFD_(vis, freqs, el_deg, MJD, bore,nulls, S_src, hpw_src=0, profile_src='gaussian', enviro={}):
+def _get_SEFD_(ds, el_deg, MJD, bore,nulls, S_src, hpw_src=0, profile_src='gaussian'):
     """ Returns the frequency spectrum of the deflection from a calibrator source.
         @param vis: the dataset recorded power
-        @param freqs: corresponding to the second axis in vis [Hz]
         @param el_deg, MJD: elevation [deg] & modified Julian date of the observation [days].
         @param bore: time indices for source on bore sight, per frequency
         @param nulls: either specific indices or a function with arguments (vis,timestamps,frequencies) identifying the null window.
         @param S_src: 'lambda f_GHz,year' returning flux (HH, VV - corrected for parallactic angle) at the top of the atmosphere [Jy].
         @param hpw_src: half power width of the source as a fraction of HPBW [fraction] (default 0)
         @param profile_src: either 'gaussian' or 'disc' (default 'gaussian')
-        @param enviro: a dictionary of "Enviro/air_*" metadata for atmospheric effects - simply use "ds.sensor"
-        @return: (freqs, counts2Jy [per pol], SEFD [total power]) the latter ordered as (freqs,pol 0=H,1=V)
+        @return: (freqs, counts2Jy [per pol], SEFD [total power]) the latter two indexed by (freqs,pol)
     """
-    vis_on = np.nanmean(vis[bore,:,:], axis=0) # Mean over time
+    vis = ds.vis
+    freqs = ds.channel_freqs
+    pol = list(ds.pol_order) # numpy fancy indexing requires this to be a list
+    vis_on = np.nanmean(vis[bore,:,pol], axis=0) # Mean over time
     if callable(nulls):
         vis_off = nulls(vis,None,freqs)
     else:
         vis_off = vis[nulls,:]
-    vis_off = vis_off.mean(axis=0)
+    vis_off = vis_off[...,pol].mean(axis=0)
     
     # Flux is absorbed as it propagates through the atmosphere: S -> S*g_atm
+    enviro = ds.sensor
     opacity_at_el = models.opacity(freqs,enviro)/np.sin(el_deg*np.pi/180.0)
     g_atm = np.exp(-opacity_at_el)
     # Source-to-beam coupling factor e.g. Baars 1973: S -> S*1/K
@@ -393,13 +405,13 @@ def _get_ND_(ds, counts2scale=None, y_unit="counts", freqmask=None, rfifilt=None
         @param rfifilt: size of smoothing windows in time & freq; time window is limited to < min(ON,OFF)/3 (default None)
         @param title: title for the figure
         @param y_lim: y limit for ND plot, as used by plot_data() (default None)
-        @return S_ND (H&V spectra) either as a fraction of the background noise, or scaled by counts2scale. Ordered as (time,freq,pol)
+        @return S_ND either as a fraction of the background noise, or scaled by counts2scale; indexed by (time,freqs,pol)
     """
     chans = mask_where(np.full(ds.channel_freqs.shape,True), ds.channel_freqs, freqmask)
     S_ND = []
     for label,vis in ds.nd_vis.items():
         S_ND.append([])
-        for pol in [0,1]:
+        for pol in ds.pol_order:
             S = vis[1:-1,:,pol] # Each scan has ON & OFF; discard first & last samples because ND may not be aligned to dump boundaries
             m = np.nanmedian(S[:,chans],axis=1) > np.nanmedian(S[:,chans]) # ON mask where average total power over the cycle is above mean total power
             ON = np.compress(m, S, axis=0)[1:-1,:] # Observe script does not guarantee ND edges to be synchronised to dump boundaries
@@ -438,7 +450,7 @@ def get_SEFD_ND(ds,bore,nulls,win_len,S_src,hpw_src,profile_src,null_labels=None
         @param Tatm: Atmospheric noise temperature as func(freq_Hz,el_rad) or None to use standard (default None) [K]
         @param Tgal: Sky background temperature (excluding Tcmb) as func(freq_Hz) [K]. Default None to call models.fit_bg(nulls).
         @return: (freqs [Hz], counts2Jy, SEFD_meas [Jy], SEFD_pred [Jy], Tsys_deduced from predicted Ae [K], Trx_deduced given predicted Tspill [K],
-                              Tspill_deduced given LAB Trx, Tsys_pred, Trx_expct, Tspill_expct [K], S_ND [Jy], T_ND [K], elevation [deg]) - indexed by (freqs,polarization)
+                              Tspill_deduced given LAB Trx, Tsys_pred, Trx_expct, Tspill_expct [K], S_ND [Jy], T_ND [K], elevation [deg]) - indexed by (freqs,pol)
     """
     null_labels = null_labels if null_labels else [str(i) for i in range(10)]
     
@@ -452,9 +464,9 @@ def get_SEFD_ND(ds,bore,nulls,win_len,S_src,hpw_src,profile_src,null_labels=None
     
     counts2Jy, SEFD_meas = [], []
     for null in nulls:
-        freqs, c2Jy, sefd = _get_SEFD_(vis, ds.channel_freqs, el_deg, ds.mjd,
+        freqs, c2Jy, sefd = _get_SEFD_(ds, el_deg, ds.mjd,
                                        bore=bore, nulls=lambda v,t,f:getvis_null(v,null,win_len),
-                                       S_src=S_src, hpw_src=hpw_src, profile_src=profile_src, enviro=ds.sensor)
+                                       S_src=S_src, hpw_src=hpw_src, profile_src=profile_src)
         counts2Jy.append(c2Jy)
         SEFD_meas.append(sefd)
     counts2Jy = mask_where(counts2Jy, freqs, freqmask, axis=1) # time,freq,pol
@@ -784,7 +796,7 @@ def summarize(results, labels=None, pol=["H","V"], pctmask=100, freqmask=None, p
            [freqs, counts2Jy, SEFD_meas, pSEFD, Tsys_meas, Trx_deduced, Tspill_deduced, pTsys, pTrx, pTspill, S_ND, T_ND ...] 
         @param pctmask: when generating the combined results, mask points which deviate more than this percentage from a smooth curve (default 100)
         @param freqmask: list of frequency [Hz] ranges to omit from plots e.g. [(924.5e6,960e6)] (default None)
-        @return: f [Hz], SEFD [Jy], TSYS [K], ND [Jy], TND [K] (all but f is orderd as (freq,pol) with pol=[H,V]) 
+        @return: (f [Hz], SEFD [Jy], TSYS [K], ND [Jy], TND [K]) - all but f is orderd as (freq,pol)
     """
     labels = labels if labels else ["%d"%n for n in range(len(results))]
     prods = ["%s pol"%p for p in pol]
@@ -889,7 +901,7 @@ def summarize(results, labels=None, pol=["H","V"], pctmask=100, freqmask=None, p
     return f, m_SEFD, m_TSYS, m_ND, m_TND
 
 
-def analyse(f, ant=0, source=None, flux_key=None, cat_file=None,
+def analyse(f, source=None, flux_key=None, cat_file=None,
             fitpols='*', HPBW=None, N_bore=-1, Nk=[1.292,2.136,2.987,3.861], nulls=[(0,0)],
             fitfreqrange=None, freqmask=[(0,200e6),(360e6,380e6),(924e6,960e6),(1084e6,1092e6)], rfifilt=[1,7],
             saveroot=None, makesummary=True, makepdf=False, debug_nulls=1, **dataset_kwargs):
@@ -1051,7 +1063,6 @@ def save_results(root,dataset_fname,antname,target, freqs, counts2Jy, SEFD_meas,
         @param antname, target: identifies the antenna and target that the data was collected from.
         @param freqs, counts2Jy, SEFD_meas, pSEFD, Tsys_meas, Trx_deduced, Tspill_deduced, pTsys, pTrx, pTspill, S_ND, T_ND, el_deg: data products as returned by 'get_SEFD_ND()'.
         @param model_ref: a key to identify the model used for flux scale.
-        @param dataset (optional): a DriftDataset, to supply metadata
     """
     try:
         dataset, filename = dataset_fname, dataset_fname.name
@@ -1099,6 +1110,7 @@ def load_results(fids, product="SEFD", root="", also_el=False, also_meta=False):
                 hl = hl[1:].strip()
                 if (len(hl) > 0): header.append(hl)
         metadata = {k:v for k,v in [_.split(':',maxsplit=1) for _ in header[1:-1]]} # Drop first & last lines, not metadata
+        metadata['pol'] = [_.strip()[0] for _ in header[-1].split(',')[1:]]
         meta.append(metadata)
         # Extract items from the first header line
         i = header[0].find("degEl")
@@ -1125,7 +1137,8 @@ def save_Tnd(freqs, T_ND, rx_band_SN, output_dir, pol=('H','V'), info="", rfi_ma
         @param freqs: (lists of) frequencies [Hz]
         @param T_ND: (lists of) Noise diode equivalent temperatures [K], arranged as (freqs,pol)
         @param rx_band_SN: either a tuple (band, serialno) or a string as "band.serialno"; 'band' is a single letter e.g. "u","l".
-        @param output_dir: folder where csv files will be stored
+        @param output_dir: folder where csv files will be stored.
+        @param pol: polarisation labels to use for the output filenames.
         @param info: a short bit of text to include in the header, e.g. 'As measured on m012'.
         @param rfi_mask: list of frequency [Hz] ranges to omit from plots e.g. [(924.5e6,960e6)] (default [])
     """
@@ -1170,9 +1183,9 @@ def load4hpbw(ds, savetofile=None, usepols='*', n_chunks=64, cleanchans=None, ju
     """ Processes a raw dataset to determine the beam crossing time instant, as well as the half power crossing duration.
         Note that the crossing duration is scaled to represent a target on the ecliptic (declination=0), which simplifies
         further interpretation.
+        Note: This function does not modify the active selection filter of the raw dataset.
         
         If those results were previously saved to local disk, this function may be used to load it again.
-        Note: This function does not modify the active selection filter of the raw dataset.
          
         @param ds: either a raw drift scan dataset or an npz file name
         @param savetofile: npz filename to save the data to (default None)
@@ -1201,6 +1214,7 @@ def load4hpbw(ds, savetofile=None, usepols='*', n_chunks=64, cleanchans=None, ju
         time_mask = (ds.sensor["Antennas/array/activity"]=="track") & (ds.sensor["Observation/label"]=="drift")
         if (jump_size is None): # Conservatively omit the first & last 10 timestamps unless specified
             time_mask &= np.roll(time_mask, 10) & np.roll(time_mask, -10)
+        
         try_pols = [(0,1), (0,0), (1,1)] if (usepols == '*') else [usepols]
         for pp in try_pols:
             print("Fitting beams to polarisations %s simultaneously..."%str(pp))
