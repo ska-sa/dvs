@@ -632,7 +632,7 @@ def find_nulls(ds, fitpols='*', cleanchans=None, HPBW=None, N_bore=-1, Nk=[1.292
         levels = [-0.1,-0.05,0,0.05,0.1] # Linear scale, fraction
         axes = plt.subplots(1, 2, sharex=True, figsize=(12,6))[1]
         axes[0].set_title("Target contribution & postulated nulls, %s (left) & %s (right). Contour spacing 0.05    [peak fraction]"%(*ds.pol_labels,), loc='left')
-        for p,ax in enumerate(axes):
+        for p,ax in zip(ds.pol_order,axes):
             im = ax.imshow(vis_nb[...,p], origin='lower', extent=[f[0]/1e6,f[-1]/1e6,t[0],t[-1]], aspect='auto',
                            vmin=-0.15, vmax=0.15, cmap=plt.get_cmap('viridis'))
             ax.contour(vis_nb[...,p], origin='lower', extent=[f[0]/1e6,f[-1]/1e6,t[0],t[-1]], levels=levels[1:-1], colors='C0', alpha=0.5)
