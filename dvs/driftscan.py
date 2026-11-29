@@ -160,7 +160,7 @@ class DriftDataset(object):
         pols = [_[0][-1] for _ in ds.corr_products]
         try:
             self.pol_order = [pols.index(p.lower()) for p in self.pol_labels]
-        except IndexError:
+        except:
             print("CAUTION: no way to match pol_labels to corr_products (%s) - assuming ordering matches pol_labels!"%str(pols))
             self.pol_order = [self.pol_labels.index(p) for p in self.pol_labels]
         if swapped_pol:
