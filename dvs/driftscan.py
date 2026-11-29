@@ -209,13 +209,16 @@ class DriftDataset(object):
             print(h5)
             print("Receivers:", {self.ant.name: h5.receivers[self.ant.name]})
         
-        # Current observe script sometimes mislabels the first ND scan as "slew"
-        h5.select(compscans="noise diode", scans="~slew"); h5.select(reset="", scans="~stop")
-        ND_scans = h5.scan_indices # Converted from list -> tuple of lists below
-        if (len(ND_scans) == 3):
-            ND_scans = (ND_scans[:2],ND_scans[-1:]) if (np.diff(ND_scans)[0]==1) else (ND_scans[:1],ND_scans[1:])
+        # Identify the scans to use for ND ON & OFF
+        h5.select(scans="~stop")
+        if strict:
+            h5.select(reset="", compscans="noise diode", scans="~slew")
         else:
-            ND_scans = (ND_scans[:1],ND_scans[-1:])
+            h5.select(reset="", compscans="noise diode,track", scans="~slew")
+        ND_scans = np.array(h5.scan_indices)
+        # Convert from list -> tuple of lists; ND ON / OFF possibly spread over separate scans
+        m = np.mean(ND_scans)
+        ND_scans = (ND_scans[ND_scans<=m], ND_scans[m<ND_scans])
         def __scans_ND__():
             for scans in ND_scans:
                 h5.select(scans=scans)
