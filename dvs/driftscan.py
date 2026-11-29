@@ -366,15 +366,14 @@ def _get_SEFD_(ds, el_deg, MJD, bore,nulls, S_src, hpw_src=0, profile_src='gauss
         @param profile_src: either 'gaussian' or 'disc' (default 'gaussian')
         @return: (freqs, counts2Jy [per pol], SEFD [total power]) the latter two indexed by (freqs,pol)
     """
-    vis = ds.vis
+    vis = ds.vis[...,list(ds.pol_order)] # numpy fancy indexing requires this to be a list
     freqs = ds.channel_freqs
-    pol = list(ds.pol_order) # numpy fancy indexing requires this to be a list
-    vis_on = np.nanmean(vis[bore,:,pol], axis=0) # Mean over time
+    vis_on = np.nanmean(vis[bore,...], axis=0) # Mean over time
     if callable(nulls):
         vis_off = nulls(vis,None,freqs)
     else:
         vis_off = vis[nulls,:]
-    vis_off = vis_off[...,pol].mean(axis=0)
+    vis_off = vis_off.mean(axis=0)
     
     # Flux is absorbed as it propagates through the atmosphere: S -> S*g_atm
     enviro = ds.sensor
