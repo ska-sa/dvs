@@ -218,7 +218,7 @@ class DriftDataset(object):
         ND_scans = np.array(h5.scan_indices)
         # Convert from list -> tuple of lists; ND ON / OFF possibly spread over separate scans
         m = np.mean(ND_scans)
-        ND_scans = (ND_scans[ND_scans<=m], ND_scans[m<ND_scans])
+        ND_scans = (ND_scans[ND_scans<=m][:2], ND_scans[m<=ND_scans][-2:])
         def __scans_ND__():
             for scans in ND_scans:
                 h5.select(scans=scans)
