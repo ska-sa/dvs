@@ -412,7 +412,8 @@ def _get_ND_(ds, counts2scale=None, y_unit="counts", freqmask=None, rfifilt=None
         S_ND.append([])
         for pol in ds.pol_order:
             S = vis[1:-1,:,pol] # Each scan has ON & OFF; discard first & last samples because ND may not be aligned to dump boundaries
-            m = np.nanmedian(S[:,chans],axis=1) > np.nanmedian(S[:,chans]) # ON mask where average total power over the cycle is above mean total power
+            m = S/np.nanpercentile(S, 1, axis=0) # Normalized as increase above baseline (robust against unlikely zeroes)
+            m = np.nanmedian(m[:,chans],axis=1) > np.nanmedian(m[:,chans]) # ON mask where average total power over the cycle is above mean total power
             ON = np.compress(m, S, axis=0)[1:-1,:] # Observe script does not guarantee ND edges to be synchronised to dump boundaries
             OFF = np.compress(~m, S, axis=0)[1:-1,:] # It may be slow in getting on target (OFF is the first phase), but use strict=True for that case
             if (rfifilt is not None):
