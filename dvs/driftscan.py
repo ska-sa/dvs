@@ -418,7 +418,8 @@ def _get_ND_(ds, counts2scale=None, y_unit="counts", freqmask=None, rfifilt=None
             m = S/np.nanpercentile(S, 1, axis=0) # Normalized as increase above baseline (robust against unlikely zeroes)
             m = np.nanmean(m[:,chans],axis=1) > np.nanmean(m[:,chans]) # ON mask where average total power over the cycle is above mean total power
             ON = np.compress(m, S, axis=0)[1:-1,:] # Observe script does not guarantee ND edges to be synchronised to dump boundaries
-            OFF = np.compress(~m, S, axis=0)[1:-1,:] # It may be slow in getting on target (OFF is the first phase), but use strict=True for that case
+            m = np.roll(m, -1) | np.roll(m, +1) # Expand to cover the transition points too
+            OFF = np.compress(~m, S, axis=0)
             if (rfifilt is not None):
                 if (rfifilt[0] > min(ON.shape[0], OFF.shape[0])/3.): # Limited to < shape[0]/3
                     rfifilt = (int(min(ON.shape[0], OFF.shape[0])/6.)*2-1, rfifilt[-1])
