@@ -49,22 +49,10 @@ def ska_tango(ant, sub, cmd_args=None, attr_value=None):
         ret = tango_dp_instr(addr, "dp.%s%s; print(dp.%s)"%(attr_value[0],set_value,attr_value[0])).strip()
         results = ret if (results is None) else [results, ret]
     return results
-def x_dsh(ant, cmd_args=None, attr_value=None):
-    """ Either perform a command, or set an attribute value, on the SKA-MID dish-manager.
-        @param ant: control object for dish proxy (e.g. cam.s0001)
-        @param cmd_args: name of command, or (name, args...) for the command to execute (default None).
-        @param attr_value: (name, value) for the attribute (default None)
-        @return: text representation of the response
-    """
-    return ska_tango(ant, 'dsh', cmd_args, attr_value)
-def x_dsm(ant, cmd_args=None, attr_value=None):
-    """ Either perform a command, or set an attribute value, on the SKA-MID ds-manager.
-        @param ant: control object for dish proxy (e.g. cam.s0001)
-        @param cmd_args: name of command, or (name, args...) for the command to execute (default None).
-        @param attr_value: (name, value) for the attribute (default None)
-        @return: text representation of the response
-    """
-    return ska_tango(ant, 'dsm', cmd_args, attr_value)
+# Either perform a command, or set an attribute value, on the SKA-MID dish-manager.
+x_dsh = lambda ant, cmd_args=None, attr_value=None: ska_tango(ant, 'dsh', cmd_args, attr_value)
+# Either perform a command, or set an attribute value, on the SKA-MID ds-manager.
+x_dsm = lambda ant, cmd_args=None, attr_value=None: ska_tango(ant, 'dsm', cmd_args, attr_value)
 
 
 def reset_ACU(cam_ant):
@@ -72,15 +60,15 @@ def reset_ACU(cam_ant):
         This should be a temporary hack - follow up with CAM & LMC teams!
     """
     if (cam_ant.name[0] == 's'):
-        ska_tango(ant, 'dsm', cmd_args="InterlockAck")
-        ska_tango(ant, 'dsm', cmd_args="ResetAxesCommand")
-        ska_tango(ant, 'dsh', attr_value=("ignoreSpfrx",True))
+        ska_tango(cam_ant, 'dsm', cmd_args="InterlockAck")
+        ska_tango(cam_ant, 'dsm', cmd_args="ResetAxesCommand")
+        ska_tango(cam_ant, 'dsh', attr_value=("ignoreSpfrx",True))
         # The following are read-only
-        if (ska_tango(ant, 'dsm', attr_value="pointing_status_staticcorractive") == 'True') or (ska_tango(ant, 'dsm', attr_value="pointing_status_ambtempcorractive") == 'True'):
+        if (ska_tango(cam_ant, 'dsm', attr_value="pointing_status_staticcorractive") == 'True') or (ska_tango(cam_ant, 'dsm', attr_value="pointing_status_ambtempcorractive") == 'True'):
             print("WARNING: ACU Static Pointing Model for current band is active, must be activated manually!")
         
         if (cam_ant.sensors.mode.get_value() == 'STOW'):
-            ska_tango(ant, 'dsm', cmd_args="UnStow")
+            ska_tango(cam_ant, 'dsm', cmd_args="UnStow")
     
     else:
         import tango
@@ -121,55 +109,54 @@ def release_ACU_authority(cam_ant):
             dsm.ReleaseAuthority()
 
 
-def set_LNAs(cam_ant, band=2, enable=True, also_tempctl=False):
+def set_LNAs(cam_ant, band=2, enable=True, also_tempctl=None, also_sb_digitizer=None):
     """ Toggle the Band's LNA's ON/OFF.
-        @param band: (default 2)
-        @param also_tempctl: if True then also turn the temperature control system ON/OFF (default False) """
+        @param band: 1 | 2 | 3 | '5a' | '5b' (default 2)
+        @param also_tempctl: if True/False then also turn the temperature control system ON/OFF (default None)
+        @param also_sb_digitizer: if True/False then also turn the MKE S-band digitiser ON/OFF (default None) """
     import tango
-    lnaH, lnaV, pid = 'b%dLnaHPowerState'%band, 'b%dLnaVPowerState'%band, 'b%dLnaPidPowerState'%band
+    lnaH, lnaV, pid = 'b%sLnaHPowerState'%band, 'b%sLnaVPowerState'%band, 'b%sLnaPidPowerState'%band
     for ant in np.atleast_1d(cam_ant):
-        if (cam_ant.name[0] == 's'):
-            if ('OPERATE' not in ska_tango(cam_ant, 'spfc', attr_value='b%dOperatingState'%band)): # "OPERATE_FULL"
-                print("ERROR: Band%d is not in OPERATE - you must call spfc_SetOperateMode() manually!"%band)
+        if (ant.name[0] == 's'):
+            if ('OPERATE' not in ska_tango(ant, 'spfc', attr_value='b%sOperatingState'%band)): # "OPERATE_FULL"
+                print("ERROR: Band%s is not in OPERATE - you must call spfc_SetOperateMode() manually!"%band)
                 continue
             
-            current = [eval(ska_tango(cam_ant, 'spfc', attr_value=r)) for r in [lnaH, lnaV]]
-            print("INFO: Band%d amplifiers are currently"%band, current)
+            current = [eval(ska_tango(ant, 'spfc', attr_value=r)) for r in [lnaH, lnaV]]
+            print("INFO: Band%s amplifiers are currently"%band, current)
             if enable and not np.all(current):
                 print(" --> turning them ON.")
-                ska_tango(cam_ant, 'spfc', attr_value=(lnaH,True)); time.sleep(5); ska_tango(cam_ant, 'spfc', attr_value=(lnaV,True))
-                if also_tempctl:
-                    ret = ska_tango(cam_ant, 'spfc', attr_value=(pid,True))
-                    if (ret != 'True'): # 08/2026 attribute doesn't seem exposed by SKA-MID's 'dsh'
-                        print("WARNING: Unable to turn on temperature control for Band%d!"%band)
+                ska_tango(ant, 'spfc', attr_value=(lnaH,True)); time.sleep(5); ska_tango(ant, 'spfc', attr_value=(lnaV,True))
             elif (not enable) and np.any(current):
                 print(" --> turning them OFF.")
-                ska_tango(cam_ant, 'spfc', attr_value=(lnaH,False)); time.sleep(5); ska_tango(cam_ant, 'spfc', attr_value=(lnaV,False))
-                if also_tempctl:
-                    ret = ska_tango(cam_ant, 'spfc', attr_value=(pid,False))
-                    if (ret != 'False'): # 08/2026 attribute doesn't seem exposed by SKA-MID's 'dsh'
-                        print("WARNING: Unable to turn off temperature control for Band%d!"%band)
+                ska_tango(ant, 'spfc', attr_value=(lnaH,False)); time.sleep(5); ska_tango(ant, 'spfc', attr_value=(lnaV,False))
+            if also_tempctl in (True, False):
+                ret = ska_tango(ant, 'spfc', attr_value=(pid,False))
+                if (ret != str(also_tempctl)): # 08/2026 attribute doesn't seem exposed by SKA-MID's 'dsh'
+                    print("WARNING: Unable to turn %s temperature control for Band%s!"%('on' if also_tempctl else 'off', band))
         
-        else:
+        elif (ant.name[0] == 'e'):
             spfc_addr = ant.sensors.spfc_tango_address.get_value()
             spfc = tango.DeviceProxy(spfc_addr)
             
-            if (spfc.read_attribute('b%dOperatingState'%band).value != 3): # "OPERATE"
-                print("ERROR: Band%d is not in OPERATE - you must call spfc_SetOperateMode() manually, to be safe!"%band)
+            op_unit = {'3':'345', '4':'345', '5a':'345', '5b':'345'}.get(str(band), band)
+            if (spfc.read_attribute('b%sOperatingState'%op_unit).value != 3): # "OPERATE"
+                print("ERROR: Band%s is not in OPERATE - you must call spfc_SetOperateMode() manually, to be safe!"%op_unit)
                 continue
             
             current = [r.value for r in spfc.read_attributes([lnaH, lnaV])]
-            print("INFO: Band%d amplifiers are currently"%band, current)
+            print("INFO: Band%s amplifiers are currently"%band, current)
             if enable and not np.all(current):
                 print(" --> turning them ON.")
                 spfc.write_attributes([(lnaH,True), (lnaV,True)])
-                if also_tempctl:
-                    spfc.write_attribute(pid,True)
             elif (not enable) and np.any(current):
                 print(" --> turning them OFF.")
                 spfc.write_attributes([(lnaH,False), (lnaV,False)])
-                if also_tempctl:
-                    spfc.write_attribute(pid,False)
+            if also_tempctl in (True, False):
+                spfc.write_attribute(pid, also_tempctl)
+            if also_sb_digitizer in (True, False):
+                spf_sb = tango.DeviceProxy(spfc_addr[:-1] + '345')
+                spf_sb.write_attribute('sbDigitizerPowerState', also_sb_digitizer)
 
 
 def set_TiltCorrections(cam_ants, tiltcorr=True):
