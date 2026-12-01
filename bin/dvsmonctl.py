@@ -116,20 +116,27 @@ def set_LNAs(cam_ant, band=2, enable=True, also_tempctl=None, also_sb_digitizer=
         @param also_sb_digitizer: if True/False then also turn the MKE S-band digitiser ON/OFF (default None) """
     import tango
     lnaH, lnaV, pid = 'b%sLnaHPowerState'%band, 'b%sLnaVPowerState'%band, 'b%sLnaPidPowerState'%band
+    amp2H, amp2V = 'b%sAmp2HPowerState'%band, 'b%sAmp2VPowerState'%band
     for ant in np.atleast_1d(cam_ant):
         if (ant.name[0] == 's'):
             if ('OPERATE' not in ska_tango(ant, 'spfc', attr_value='b%sOperatingState'%band)): # "OPERATE_FULL"
                 print("ERROR: Band%s is not in OPERATE - you must call spfc_SetOperateMode() manually!"%band)
                 continue
             
-            current = [eval(ska_tango(ant, 'spfc', attr_value=r)) for r in [lnaH, lnaV]]
+            current = [eval(ska_tango(ant, 'spfc', attr_value=r)) for r in [lnaH, lnaV, amp2H, amp2V]]
             print("INFO: Band%s amplifiers are currently"%band, current)
             if enable and not np.all(current):
                 print(" --> turning them ON.")
-                ska_tango(ant, 'spfc', attr_value=(lnaH,True)); time.sleep(5); ska_tango(ant, 'spfc', attr_value=(lnaV,True))
+                if not np.all(current[:2]):
+                    ska_tango(ant, 'spfc', attr_value=(lnaH,True)); time.sleep(5); ska_tango(ant, 'spfc', attr_value=(lnaV,True))
+                if not np.all(current[2:]):
+                    ska_tango(ant, 'spfc', attr_value=(amp2H,True)); time.sleep(5); ska_tango(ant, 'spfc', attr_value=(amp2V,True))
             elif (not enable) and np.any(current):
                 print(" --> turning them OFF.")
-                ska_tango(ant, 'spfc', attr_value=(lnaH,False)); time.sleep(5); ska_tango(ant, 'spfc', attr_value=(lnaV,False))
+                if np.any(current[:2]):
+                    ska_tango(ant, 'spfc', attr_value=(lnaH,False)); time.sleep(5); ska_tango(ant, 'spfc', attr_value=(lnaV,False))
+                if np.any(current[2:]):
+                    ska_tango(ant, 'spfc', attr_value=(amp2H,False)); time.sleep(5); ska_tango(ant, 'spfc', attr_value=(amp2V,False))
             if also_tempctl in (True, False):
                 ret = ska_tango(ant, 'spfc', attr_value=(pid,False))
                 if (ret != str(also_tempctl)): # 08/2026 attribute doesn't seem exposed by SKA-MID's 'dsh'
@@ -144,14 +151,20 @@ def set_LNAs(cam_ant, band=2, enable=True, also_tempctl=None, also_sb_digitizer=
                 print("ERROR: Band%s is not in OPERATE - you must call spfc_SetOperateMode() manually, to be safe!"%op_unit)
                 continue
             
-            current = [r.value for r in spfc.read_attributes([lnaH, lnaV])]
+            current = [r.value for r in spfc.read_attributes([lnaH, lnaV, amp2H, amp2V])]
             print("INFO: Band%s amplifiers are currently"%band, current)
             if enable and not np.all(current):
                 print(" --> turning them ON.")
-                spfc.write_attributes([(lnaH,True), (lnaV,True)])
+                if not np.all(current[:2]):
+                    spfc.write_attributes([(lnaH,True), (lnaV,True)])
+                if not np.all(current[2:]):
+                    spfc.write_attributes([(amp2H,True), (amp2V,True)])
             elif (not enable) and np.any(current):
                 print(" --> turning them OFF.")
-                spfc.write_attributes([(lnaH,False), (lnaV,False)])
+                if np.any(current[:2]):
+                    spfc.write_attributes([(lnaH,False), (lnaV,False)])
+                if np.any(current[2:]):
+                    spfc.write_attributes([(amp2H,False), (amp2V,False)])
             if also_tempctl in (True, False):
                 spfc.write_attribute(pid, also_tempctl)
             if also_sb_digitizer in (True, False):
