@@ -109,6 +109,26 @@ def release_ACU_authority(cam_ant):
             dsm.ReleaseAuthority()
 
 
+def spfc_clear_errors(cam_ant, band=2, go_fp=True):
+    """ Attempt to clear error status for a specific feed.
+        @param band: 1 | 2 | 3 | '5a' | '5b' (default 2)
+        @param go_fp: True to transition to OPERATE-FP or False to leave it in MAINTENANCE (default True) """
+    import tango
+    for ant in np.atleast_1d(cam_ant):
+        if (ant.name[0] == 's'):
+            ska_tango(ant, 'spfc', ('SetFeedMode',[band,2])); time.sleep(5) # MAINTENANCE
+            ska_tango(ant, 'spfc', ('SendFeedCommand',[band,0])); time.sleep(5) # 0=CLEAR-ERRORS, 1=REGENERATE (SKA-TEL-DSH-0000055 rev 3 is wrong)
+            if go_fp:
+                ska_tango(ant, 'spfc', ('SetFeedMode',[band,1])) # OPERATE
+        elif (ant.name[0] == 'e'):
+            spfc_addr = ant.sensors.spfc_tango_address.get_value()
+            spfc = tango.DeviceProxy(spfc_addr)
+            spfc.SetFeedMode([band,2]); time.sleep(5) # MAINTENANCE
+            spfc.SendFeedCommand([band,0]); time.sleep(5) # 0=CLEAR-ERRORS, 1=REGENERATE (SKA-TEL-DSH-0000055 rev 3 is wrong)
+            if go_fp:
+                spfc.SetFeedMode([band,1]) # OPERATE
+
+
 def set_LNAs(cam_ant, band=2, enable=True, also_tempctl=None, also_sb_digitizer=None):
     """ Toggle the Band's LNA's ON/OFF.
         @param band: 1 | 2 | 3 | '5a' | '5b' (default 2)
