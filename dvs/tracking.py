@@ -531,6 +531,6 @@ if __name__ == "__main__":
         _demo_fit_gaussianoffset_(ampl=5, SEFD=200, cycles=100)
         _demo_reduce_pointing_scans_(freq=11e9, ampl=5, SEFD=200, kind="cardioid")
         _demo_reduce_pointing_scans_(freq=11e9, ampl=5, SEFD=200, kind="raster", debug=True)
-        katsepnt.eval_pointingstability(["./_demo_reduce_pointing_scans_0_0.csv"], blind_pointing=True, update_model=False,
-                                        metrics=["timestamp","azimuth","elevation"], meshplot=[], figs=[])
+        katsepnt.eval_pointing(["./_demo_reduce_pointing_scans_0_0.csv"], update_model=False,
+                               metrics=["timestamp","azimuth","elevation"], meshplot=None, figs=[])
     plt.show()
