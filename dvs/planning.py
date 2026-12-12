@@ -18,8 +18,10 @@ except:
 
 
 def to_ephem_date(datetime):
-    if isinstance(datetime, float):
+    try:
         datetime = katpoint.Timestamp(datetime)
+    except:
+        pass
     if isinstance(datetime, katpoint.Timestamp):
         datetime = datetime.to_ephem_date()
     return datetime
