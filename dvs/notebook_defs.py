@@ -125,14 +125,15 @@ def plot_delay_convergence(rr, ant, update_ref=None):
 
 
 def fit_centroids(ant, cbids, mask_S4=False, track_ants='*', kind='cardioid', scans="track", strict=True, mkat_array=False,
-                  rfi_mask_fn="../catalogues/rfi_mask.txt", root='./l2_data', debug=False, **kwargs):
+                  rfi_mask_fn="../catalogues/rfi_mask.txt", freq_MHz=None, root='./l2_data', debug=False, **kwargs):
     """ Fit centroids to pointing datasets with the `dvs.tracking` module.
     
         @param ant: a specific antenna ID, or 'scan_ants' to process all.
         @param track_ants: '*' to use all available, or None, or comma-separated string of permitted antennas to use if available (default '*')
         @param root: path string or function like root(ant) => f'../{ant}/tmp'
         @param mkat_array: True if data was recorded in MeerKAT instead of DVS array.
-        @param mask_S4: True to omit 3.0-3.4GHz (default False). """
+        @param mask_S4: True to omit 3.0-3.4GHz (default False).
+        @param freq_MHz: (f_MHzstart,f_MHzstop) to use in addition to rfi_mask (default None) """
     if mkat_array:
         for k in util.ksl.SENSOR_PORTALS.keys(): # Undo the block that's currently activated in 'util'
             if (".mkat." in k): util.ksl.SENSOR_PORTALS[k] = 1
@@ -146,7 +147,7 @@ def fit_centroids(ant, cbids, mask_S4=False, track_ants='*', kind='cardioid', sc
             _root = root(_ant) if callable(root) else root
             cacheds = ds = util.open_dataset(cbid, 'm' if mkat_array else _ant, cache_root="./l1_data")
             _chans = chans
-            if (not callable(_chans)) and ('freq_MHz' not in kwargs.keys()):
+            if (not callable(_chans)) and (freq_MHz is None):
                 rfi_mask = (ds.channels<10) | (len(ds.channels)-10 < ds.channels)
                 if mask_S4: # S-band beam features
                     rfi_mask |= (3000e6 < ds.freqs) & (ds.freqs <=3500e6)
@@ -163,8 +164,8 @@ def fit_centroids(ant, cbids, mask_S4=False, track_ants='*', kind='cardioid', sc
                     else:
                         output_filepattern = f"%s_%s_{track_ant}_circular_pointing.csv" if track_ant else f"%s_%s_circular_pointing.csv"
                     output_filepattern = None if (_root is None) else _root+'/'+output_filepattern
-                    tracking.reduce_pointing_scans(ds, _ant, track_ant=track_ant, kind=kind,scans=scans, chans=_chans, strict=strict,
-                                                   phased_up=(phased_up==True) or ((phased_up==None) and np.max(ds.freqs)<4e9), # Typically no advantage for Ku-band
+                    tracking.reduce_pointing_scans(ds, _ant, track_ant=track_ant, kind=kind,scans=scans, chans=_chans, freq_MHz=freq_MHz,
+                                                   strict=strict, phased_up=(phased_up==True) or ((phased_up==None) and np.max(ds.freqs)<4e9), # Typically no advantage for Ku-band
                                                    output_filepattern=output_filepattern, debug=debug, verbose=True, **kwargs)
                 except Exception as e:
                     import traceback
