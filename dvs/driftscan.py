@@ -1072,7 +1072,7 @@ def save_results(root,dataset_fname,antname,target, freqs, counts2Jy, SEFD_meas,
         dataset, filename = dataset_fname, dataset_fname.name
     except:
         dataset, filename = None, dataset_fname
-    fnroot = "%s/%s-%s-"%(root,dataset_fname.split("/")[-1].split(".")[0],antname)
+    fnroot = "%s/%s-%s-"%(root,filename.split("/")[-1].split(".")[0],antname)
     metadata = dict(dataset=filename, antenna=antname, target=target, elevation="%.f [deg]"%el_deg)
     if (dataset):
         pol = dataset.pol_labels
